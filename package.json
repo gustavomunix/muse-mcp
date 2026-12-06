@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "description": "MCP bridge for the Muse Code CLI",
   "type": "module",
+  "bin": {
+    "muse-mcp": "dist/index.js"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.mjs"
