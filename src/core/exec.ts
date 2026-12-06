@@ -11,7 +11,10 @@ const KILL_GRACE_MS = 2_000;
 const TAIL_CHARS = 800;
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-export function parseJsonl(stdout: string): { text: string; terminal?: string; session_id?: string } {
+export function parseJsonl(
+  stdout: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { text: string; terminal?: string; session_id?: string } {
   const deltas: string[] = [];
   let finalText: string | undefined;
   let terminal: string | undefined;
@@ -36,7 +39,7 @@ export function parseJsonl(stdout: string): { text: string; terminal?: string; s
       terminal = String(payload.terminal);
       if (payload.terminal !== "completed") {
         throw new Error(
-          `muse exec ended terminal=${JSON.stringify(payload.terminal)}: ${String(payload.text ?? "").slice(0, 500)}`,
+          `muse exec ended terminal=${JSON.stringify(payload.terminal)}: ${redact(String(payload.text ?? ""), env).slice(0, 500)}`,
         );
       }
       finalText = String(payload.text ?? "");
@@ -102,7 +105,7 @@ export async function runExecCompletion(
       env: fullEnv,
       timeoutMs: input.timeout_ms ?? DEFAULT_TIMEOUT_MS,
     });
-    const tail = (s: string) => redact(s.trim().slice(-TAIL_CHARS), fullEnv);
+    const tail = (s: string) => redact(s.trim(), fullEnv).slice(-TAIL_CHARS);
     if (run.timedOut) {
       const r: TurnResult = {
         text: "",
@@ -124,7 +127,7 @@ export async function runExecCompletion(
     }
     let parsed;
     try {
-      parsed = parseJsonl(run.stdout);
+      parsed = parseJsonl(run.stdout, fullEnv);
     } catch (err) {
       throw new Error(redact((err as Error).message, fullEnv));
     }

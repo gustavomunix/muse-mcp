@@ -48,3 +48,9 @@ test("yolo=true devolve warning", async () => {
   const r = await runExecCompletion({ prompt: "oi", yolo: true }, f("OK"));
   assert.match(r.warning, /yolo/i);
 });
+test("redação acontece antes do corte do texto terminal", () => {
+  const secret = "ZZsecretvalueQQ987654";
+  const text = "a".repeat(490) + secret + " tail";
+  const line = JSON.stringify({ payload: { kind: "run_terminal", terminal: "failed", text } });
+  assert.throws(() => parseJsonl(line, { MODEL_API_KEY: secret }), (e) => !e.message.includes("ZZsecret"));
+});

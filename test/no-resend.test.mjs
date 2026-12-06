@@ -13,7 +13,7 @@ const newCount = () => join(mkdtempSync(join(tmpdir(), "muse-count-")), "count")
 test("timeout mata o processo, devolve 124 e nunca reenvia", async () => {
   const countFile = newCount();
   const r = await runExecCompletion(
-    { prompt: "oi", timeout_ms: 50 },
+    { prompt: "oi", timeout_ms: 500 },
     { MUSE_COMMAND: FIX, MODE: "SLOW", COUNT_FILE: countFile },
   );
   assert.equal(r.exit_code, 124);
