@@ -1,0 +1,3 @@
+#!/bin/sh
+printf '%s\n' "$@" > "$CAPTURE_FILE"
+echo '{"payload":{"kind":"run_terminal","terminal":"completed","text":"retomado"}}'
