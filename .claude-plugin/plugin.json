@@ -1,0 +1,12 @@
+{
+  "name": "muse-code",
+  "version": "0.1.0",
+  "description": "Delegate work to the Muse Code CLI through a local MCP server (muse_exec, muse_status, muse_resume, muse_export).",
+  "license": "MIT",
+  "mcpServers": {
+    "muse": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/index.js"]
+    }
+  }
+}
