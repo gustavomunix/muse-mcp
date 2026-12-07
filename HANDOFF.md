@@ -125,3 +125,10 @@ Todos os `Ruling:` estão no ledger; os principais: alternância claude1/claude2
 - Headless pronto para virar tool (direção A): `sessions --json` (+`--watch`), `session-message list/send`, `export` (pipe = não-interativo), `trace`, `usage`, `skills`, `sandbox`.
 - O cookbook de audit valida o no-resend do MVP no princípio (intent sem terminal record → unknown, nunca replay). `muse exec --session-id` continua o resume headless recomendado (MVP escolheu certo).
 - Fanout/goals funcionam **dentro** do `muse exec` via prompt (tools nativas do agente) — custo zero, skill-level; controle externo mid-run exigiria MSP/`attach` (spike em aberto). A receita multi-agent-orchestration roda em Hermes (terceiro) + PAYG: orquestrador agnóstico + executor Muse é padrão oficial.
+
+### Publicação (mesma noite)
+- Repo criado: `gustavomunix/muse-mcp` (público, default `main`), branches `main` + `feat/muse-mcp-mvp`, tópicos mcp/muse-code/opencode/claude-code.
+- Integração: merge `--no-ff` local (`ce5bc30`); decisão pendente do §5 resolvida e registrada.
+- Auditoria pré-push: sem segredos (hits do grep todos benignos); `.superpowers/` ignorado (confirmado via `check-ignore`); `dist/`, `node_modules/` fora. HANDOFF contém paths locais `/home/gusmunix/...` (aceito por ora; limpar se quiser).
+- Decisão cita-vs-contém: a skill CITA o repo (link), não contém (evita arrastar código TS para `~/.agents/skills`). Citação publicada na skill (`86c36c7`: regra "MCP tools first" + parágrafo no README).
+- Instalação canônica: clonar `muse-mcp` + `npm install` + `opencode mcp add --global muse -- node <checkout>/dist/index.js`; skills via `npx skills add gustavomunix/muse-skills`.
