@@ -5,9 +5,10 @@ import { exportSession } from "./core/export.js";
 import { runExecCompletion } from "./core/exec.js";
 import { getVersion, listModels, loginHealthy } from "./core/login.js";
 import { resumeTurn } from "./core/resume.js";
-import type { StatusResult } from "./core/types.js";
+import type { StatusResult, TurnResult } from "./core/types.js";
 
 const EXEC_TOOL_TIMEOUT_MS = 1_800_000;
+const MAX_TOOL_TIMEOUT_MS = 14_400_000;
 
 const pkg = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
@@ -18,6 +19,7 @@ const INSTRUCTIONS = [
   "Call muse_status before delegating work to check the CLI and login.",
   "Never guess a model ID: use only IDs returned by muse_status.",
   "Always check exit_code in the result before trusting text.",
+  "If a muse_exec turn fails or times out, never call muse_exec again with the same task: use muse_resume with the returned session_id.",
   "Run the project's tests before accepting any text or changes Muse produced.",
   "Use yolo only when the user explicitly asks for it.",
 ].join(" ");
@@ -30,7 +32,7 @@ const turnInput = {
   max_model_steps: z.number().int().positive().optional(),
   contributor_mode: z.enum(["on", "off"]).optional(),
   yolo: z.boolean().optional().describe("Bypass approvals and sandbox; only on explicit user request"),
-  timeout_ms: z.number().int().positive().optional(),
+  timeout_ms: z.number().int().positive().max(MAX_TOOL_TIMEOUT_MS).optional().describe("Default 30 minutes, max 4 hours"),
 };
 
 const turnOutput = z.object({
@@ -40,6 +42,7 @@ const turnOutput = z.object({
   warning: z.string().optional(),
   error_tail: z.string().optional(),
   timeout: z.boolean().optional(),
+  hint: z.string().optional(),
 });
 
 function reply<T extends object>(result: T) {
@@ -47,6 +50,12 @@ function reply<T extends object>(result: T) {
     content: [{ type: "text" as const, text: JSON.stringify(result) }],
     structuredContent: { ...result } as Record<string, unknown>,
   };
+}
+
+// A failed or timed-out turn is a tool error for the host, but keeps its structured fields.
+function turnReply(result: TurnResult) {
+  const failed = result.exit_code !== 0 || result.timeout === true;
+  return failed ? { ...reply(result), isError: true } : reply(result);
 }
 
 export function createServer(): McpServer {
@@ -64,8 +73,14 @@ export function createServer(): McpServer {
       outputSchema: turnOutput,
       annotations: { readOnlyHint: false, destructiveHint: true },
     },
-    async (args) =>
-      reply(await runExecCompletion({ ...args, timeout_ms: args.timeout_ms ?? EXEC_TOOL_TIMEOUT_MS })),
+    async (args, ctx) =>
+      turnReply(
+        await runExecCompletion(
+          { ...args, timeout_ms: args.timeout_ms ?? EXEC_TOOL_TIMEOUT_MS },
+          {},
+          ctx.mcpReq.signal,
+        ),
+      ),
   );
 
   server.registerTool(
@@ -110,8 +125,10 @@ export function createServer(): McpServer {
       outputSchema: turnOutput,
       annotations: { readOnlyHint: false, destructiveHint: true },
     },
-    async (args) =>
-      reply(await resumeTurn({ ...args, timeout_ms: args.timeout_ms ?? EXEC_TOOL_TIMEOUT_MS })),
+    async (args, ctx) =>
+      turnReply(
+        await resumeTurn({ ...args, timeout_ms: args.timeout_ms ?? EXEC_TOOL_TIMEOUT_MS }, {}, ctx.mcpReq.signal),
+      ),
   );
 
   server.registerTool(
@@ -119,17 +136,16 @@ export function createServer(): McpServer {
     {
       title: "Export a Muse session",
       description:
-        "Export a session to a JSON file. Paths inside the workspace (default: server cwd) are refused.",
+        "Export a session to a JSON file (default: OS temp dir). Paths inside the server cwd or any git work tree are refused.",
       inputSchema: z.object({
         session_id: z.string().min(1),
-        out: z.string().optional().describe("Output file path"),
-        workspace: z.string().optional().describe("Workspace whose interior is off-limits; defaults to server cwd"),
+        out: z.string().optional().describe("Output file path outside any git work tree"),
       }),
       outputSchema: z.object({ path: z.string() }),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
     async (args) =>
-      reply(await exportSession({ ...args, workspace: args.workspace ?? process.cwd() })),
+      reply(await exportSession({ ...args, workspace: process.cwd() })),
   );
 
   return server;

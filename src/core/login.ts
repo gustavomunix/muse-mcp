@@ -20,16 +20,24 @@ export async function loginHealthy(
   }
 }
 
-export async function getVersion(env: NodeJS.ProcessEnv = process.env): Promise<string> {
+export async function getVersion(
+  env: NodeJS.ProcessEnv = process.env,
+  timeoutMs = 10_000,
+): Promise<string> {
   const { stdout } = await execFileAsync(resolveCommand(env), ["--version"], {
+    timeout: timeoutMs,
     env: { ...process.env, ...env },
   });
   return stdout.trim();
 }
 
-export async function listModels(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+export async function listModels(
+  env: NodeJS.ProcessEnv = process.env,
+  timeoutMs = 10_000,
+): Promise<string[]> {
   try {
     const { stdout } = await execFileAsync(resolveCommand(env), ["exec", "--list-models"], {
+      timeout: timeoutMs,
       env: { ...process.env, ...env },
     });
     return stdout

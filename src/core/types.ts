@@ -17,6 +17,7 @@ export interface TurnResult {
   warning?: string;
   error_tail?: string;
   timeout?: boolean;
+  hint?: string;
 }
 
 export interface MuseTurn {

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { runExecCompletion, parseJsonl } from "../dist/core/exec.js";
+import { readFileSync } from "node:fs";
+import { runExecCompletion, parseJsonl, normalizeTimeout } from "../dist/core/exec.js";
 import { redact } from "../dist/core/redact.js";
 
 const FIX = fileURLToPath(new URL("./fixtures/bin/muse", import.meta.url));
@@ -20,9 +21,35 @@ test("ignora linhas corrompidas e eventos desconhecidos", async () => {
   const r = await runExecCompletion({ prompt: "oi" }, f("NOISY"));
   assert.equal(r.text, "resposta final");
 });
-test("terminal diferente de completed é erro", async () => {
-  await assert.rejects(() => runExecCompletion({ prompt: "oi" }, f("FAIL_TURN")), /terminal/);
+test("terminal diferente de completed é falha estruturada com session_id e hint", async () => {
+  const r = await runExecCompletion({ prompt: "oi" }, f("FAIL_TURN"));
+  assert.equal(r.exit_code, 1);
+  assert.equal(r.text, "");
+  assert.match(r.error_tail, /terminal="failed".*model exploded/);
+  assert.equal(r.session_id, "01a24dd2-3728-75d3-a425-363346850392");
+  assert.match(r.hint, /muse_resume/);
   assert.throws(() => parseJsonl('{"payload":{"kind":"run_terminal","terminal":"failed"}}'), /terminal=/);
+});
+test("parser aceita o formato real do muse exec --json (session_id no envelope)", () => {
+  const real = readFileSync(new URL("./fixtures/real-turn.jsonl", import.meta.url), "utf8");
+  const p = parseJsonl(real);
+  assert.equal(p.text, "pong");
+  assert.equal(p.terminal, "completed");
+  assert.equal(p.session_id, "01a24dd2-3728-75d3-a425-363346850392");
+});
+test("runExecCompletion devolve session_id em sucesso com saída de formato real", async () => {
+  const r = await runExecCompletion({ prompt: "oi" }, f("REAL"));
+  assert.deepEqual(r, { text: "pong", exit_code: 0, session_id: "01a24dd2-3728-75d3-a425-363346850392" });
+});
+test("timeout_ms inválido cai no default em vez de disparar na hora", async () => {
+  for (const timeout_ms of [Number.NaN, 0, -5, 2 ** 31, Infinity]) {
+    const r = await runExecCompletion({ prompt: "oi", timeout_ms }, f("OK"));
+    assert.equal(r.exit_code, 0, `timeout_ms=${timeout_ms}`);
+    assert.equal(r.timeout, undefined);
+  }
+  assert.equal(normalizeTimeout(5000), 5000);
+  assert.equal(normalizeTimeout(Number.NaN), 600000);
+  assert.equal(normalizeTimeout(2 ** 31), 600000);
 });
 test("session_id é best-effort, inclusive vindo do stderr", async () => {
   const r = await runExecCompletion({ prompt: "oi" }, f("STDERR_SID"));
