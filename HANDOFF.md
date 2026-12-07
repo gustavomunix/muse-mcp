@@ -46,7 +46,7 @@ Documentação: `https://opencode.ai/docs/mcp-servers`, `https://opencode.ai/doc
 - `skills/muse-orchestration/` — orquestração (copiada de `~/.agents/skills/muse-orchestration`, histórico original mantido lá).
 - `skills/muse-code/` — skill enxuta de delegação via `muse exec`; `--yolo` é opção explícita do usuário.
 - `skills/muse-code/references/harness-and-billing.md` — assinatura vs PAYG, configs de OpenCode/Codex/Claude, protocolos.
-- Site: https://skills.sh/gustavomunix/muse-skills — instalar com `npx skills add gustavomunix/muse-skills`.
+- Site: https://skills.sh/gustavomunix/muse-skills — instalar com `npx skills add gustavomunix/muse-skills`. (Pacote evoluiu depois deste handoff — ver §7.)
 
 ### Repos clonados em `/tmp/` (referência, não incorporados)
 | Pasta | Remoto | Versão/licença | Papel |
@@ -63,7 +63,7 @@ Documentação: `https://opencode.ai/docs/mcp-servers`, `https://opencode.ai/doc
 - `npm test`: **48/48 passando**.
 - Aceite com CLI real: `muse --version` 1.4.25; 9 model IDs listados; turno real `muse exec` com `muse-spark-1.2` (low, 2 passos) → texto "pong", exit 0; via MCP: `muse_status`, `muse_exec` e `muse_resume` na mesma sessão funcionaram.
 - Descoberta importante: o `session_id` real vem no **envelope** como `stream: { kind: "session", id }`, não dentro de `payload`. O parser foi corrigido e a forma real está em fixture de teste.
-- `opencode mcp add muse -- node <abs>/dist/index.js` → `opencode mcp list` mostra `✓ muse connected`. Um arquivo escrito à mão com o mesmo `mcp.servers.muse` antes mostrou "No MCP servers configured" — anomalia do service do OpenCode, não investigada.
+- `opencode mcp add muse -- node <abs>/dist/index.js` → `opencode mcp list` mostra `✓ muse connected`. Um arquivo escrito à mão com o mesmo `mcp.servers.muse` antes mostrou "No MCP servers configured" — anomalia do service do OpenCode, não investigada. (Causa encontrada depois — ver §7.)
 - `claude plugin validate .` passa com avisos cosméticos (sem author/ícone/linha de marketplace).
 
 ### Regras de comportamento da tool
@@ -98,3 +98,30 @@ Claude Code: carregar como plugin local com `claude --plugin-dir <abs>/muse-mcp`
 ## 6. Rulings registrados (resumo)
 
 Todos os `Ruling:` estão no ledger; os principais: alternância claude1/claude2 por task (Sonnet 5.5); `claude-usage` é dashboard sem saída por conta, então a alternância é determinística; `--yolo` é escolha explícita do usuário; `mcp.servers.muse` é o formato correto (confirmado pela CLI); findings do revisor sobre config foram adjudicados como errados; `#1` (session_id em falha) tem prioridade sobre o ruling antigo da Task 3; `exit 0` com texto vazio agora é falha estruturada; minors ficam no backlog, não bloqueiam merge. Cada ruling no ledger traz o custo se estiver errado.
+
+## 7. Atualizações pós-handoff (noite de 2026-12-06, sessão Muse `blooming-astraea`)
+
+### Skills publicadas evoluíram (4 commits, `ea162c2` → `8901f8b`)
+- `5df8a39`: `MUSE_MODEL` (default standard `muse-spark-1.3`, `-contributor` só por opt-in explícito) + `MUSE_CONTRIBUTOR_MODE` (default `off`, fixado como `--contributor-mode` em todo run) no `muse-run.sh`; linha "MCP tools first" na skill `muse-code` (prefere tools `muse_*` quando o harness expõe, cai para shell quando não).
+- `98854a0`: default de postura `--disable-approval` (sandbox ligada); `--yolo` só via `MUSE_MODE=--yolo`, para agentes que precisam commitar. README corrigido (antes dizia falsamente que ambas as skills usavam `--disable-approval`).
+- `a7b32d0`: `templates/profile.env.example` (perfil env padrão, com `export`, `source` puro funciona) + validação no `muse-run.sh` (`MUSE_MODE`/`MUSE_CONTRIBUTOR_MODE` inválidos → exit 2).
+- `8901f8b`: guarda de escopo — perfil é por run, **nunca** em `~/.zshrc`, para nada vazar para o `muse` normal.
+- Verificado: `npx skills add gustavomunix/muse-skills` (não-interativo: `-y --agent '*'`) instalou do remoto com os novos defaults na cópia; `muse-run.sh` testado com stub (defaults, opt-ins, typos → exit 2). Sem cota gasta.
+- Regra de escopo (vigente): `profile.env` por run; `environment` do MCP só carrega `MUSE_COMMAND` (o servidor ignora o resto — verificado no código); gosto pessoal (yolo+contributor) = perfil local privado com `source` por run, ou inline `MUSE_MODE=--yolo lote.sh ...`.
+
+### Instalação MCP global — mistério resolvido
+- `opencode mcp add` **sem** `--global` escreve no config **do projeto** (cwd da hora) — por isso o registro do aceite evaporou e o `list` mostrava "No MCP servers configured". Com `--global` vai para `~/.config/opencode/opencode.jsonc`.
+- Instalado pelo usuário: `opencode mcp add --global muse -- node /home/gusmunix/Developer/Workflow/muse-mcp/dist/index.js` → `opencode mcp list` = `✓ muse connected`. Tools `muse_muse_*` aparecem em sessões novas.
+- Servidor sondado via protocolo MCP direto: 4 tools, `muse_status` saudável (`login_healthy: true`, 9 modelos). `dist/` buildado via `npm install` (churn de 3 linhas no `package-lock.json` revertido).
+- Nota: `opencode mcp list` de dentro de um sandbox pode dizer "No MCP servers configured" com o arquivo de config correto — artefato de sandbox/service, mesma família da anomalia antiga. O terminal do usuário é autoritativo.
+
+### Revisão de ToS (fontes: `llms.txt` → coding-agents, muse-code/{auth,subscriptions,extending,permissions}, ToS e AUP)
+- Tese confirmada: spawnar a CLI atestada **é** "use with the coding harness" (ToS §3.2); `muse exec` é a superfície headless documentada ("drive the agent from a script, a job, or a CI pipeline"); uso conta na cota (sem circumvention §10(xii)/§3.2); descarte do CLIProxyAPI correto (§3.2 + §10(i)).
+- **Correção pendente (não aplicada):** a tabela do §1 diz `API HTTP api.meta.ai/v1 | PAYG | descartado (attestation/ToS duvidosa)` — mistura duas coisas. PAYG via `api.meta.ai` é o caminho oficial para harnesses terceiros (`coding-agents.md`), descartado aqui por **custo**, não ToS. Attestation/ToS duvidosa aplica-se a *subscription-over-HTTP* (padrão CLIProxyAPI). A skill (`harness-and-billing.md`) já traz o diagnóstico certo.
+- Fase 2 MSP rebaixada de "amarela forte" para "amarela clara": `muse serve`, `muse schema` (exporta o wire schema!), `muse attach`, `muse acp` (ACP nativo — pode tornar o `muse-acp` de terceiros redundante) e `muse sessions`/`session-message` (JSON headless de verdade) existem na CLI 1.4.25, só não estão documentados no site.
+
+### Cookbook mapeado (para a decisão terminal-A/B/C)
+- Só interativo (sem superfície externa): `/goal`, `/loop`, controle de subagentes, workflows, side chats.
+- Headless pronto para virar tool (direção A): `sessions --json` (+`--watch`), `session-message list/send`, `export` (pipe = não-interativo), `trace`, `usage`, `skills`, `sandbox`.
+- O cookbook de audit valida o no-resend do MVP no princípio (intent sem terminal record → unknown, nunca replay). `muse exec --session-id` continua o resume headless recomendado (MVP escolheu certo).
+- Fanout/goals funcionam **dentro** do `muse exec` via prompt (tools nativas do agente) — custo zero, skill-level; controle externo mid-run exigiria MSP/`attach` (spike em aberto). A receita multi-agent-orchestration roda em Hermes (terceiro) + PAYG: orquestrador agnóstico + executor Muse é padrão oficial.
