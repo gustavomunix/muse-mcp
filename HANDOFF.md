@@ -16,6 +16,21 @@ Existiam três caminhos para "Muse em outro harness":
 
 Abordagem escolhida: **MCP-first** — um servidor MCP stdio único com as tools `muse_exec`, `muse_status`, `muse_resume`, `muse_export`. OpenCode e Claude Code consomem o mesmo núcleo. A camada de decisão/orquestração são as skills publicadas; este repo é a camada de execução.
 
+### Por que MCP e não plugin (e quando o plugin seria melhor)
+
+Não é dogma "MCP para tudo": é uma escolha de portabilidade.
+
+| | MCP | Plugin nativo do OpenCode |
+|---|---|---|
+| Onde roda | qualquer harness que fale MCP (OpenCode, Claude Code, Cursor, Goose…) | só OpenCode; para Claude seria outro plugin |
+| Como se registra | `mcp.servers.<nome>` / `opencode mcp add` | `plugins` no `opencode.jsonc` ou `.opencode/plugins/`, `Plugin.define` de `@opencode/plugin` |
+| O que dá | tools (`<server>_<tool>`), prompts, resources, instructions, Code Mode | tools nativas (`ctx.tool.transform`), hooks, commands, agents, skills, transforms de provider/modelo/MCP, `ctx.permission.assert`, storage, TUI/GUI/RPC |
+| Melhor para | uma tool reutilizável em vários harnesses | integração profunda no OpenCode (aprovação, hooks, comando `/muse`, sinal de cancel do tool executor) |
+
+Neste projeto o MCP ganha porque a mesma tool precisa existir em OpenCode e Claude Code com um único núcleo. Se depois você quiser aprovação inside-OpenCode, hook de sessão ou comando próprio, um plugin fino pode envolver o núcleo sem reescrevê-lo — a doc do OpenCode mostra que `ctx.mcp.transform` registra/configura servidores MCP.
+
+Documentação: `https://opencode.ai/docs/mcp-servers`, `https://opencode.ai/docs/build/plugins`, `https://opencode.ai/docs/build/plugins/server`, `https://opencode.ai/docs/plugins` e `https://code.claude.com/docs/en/plugins/components.md#mcp-servers`. A comparação das abordagens A/B/C também está em `docs/superpowers/specs/2026-12-06-muse-mcp-design.md`, seção 6.
+
 ## 2. Localizações
 
 ### Projeto implementado
