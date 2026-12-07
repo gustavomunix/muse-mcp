@@ -1,0 +1,85 @@
+# HANDOFF — ponte MCP para Muse Code
+
+Data: 2026-12-06. Estado: implementação completa e validada; **decisão de integração do branch ainda pendente** (merge local / PR / manter branch).
+
+## 1. A ideia
+
+Rodar a **assinatura do Muse Code dentro de qualquer harness** (OpenCode primeiro, Claude Code depois), sem pagar API e sem imitar cliente HTTP. O mecanismo é spawnar a CLI atestada (`muse`), que roda as próprias ferramentas e devolve o texto final. Quem orquestra é o modelo do harness — pode ser Opus, Sonnet ou outro; o modelo cuida dos prompts, planejamento e revisão. Muse Spark 1.3 / Wonder executam os lotes.
+
+Existiam três caminhos para "Muse em outro harness":
+
+| Caminho | Custo | Status aqui |
+|---|---|---|
+| `muse exec` (one-shot) | assinatura | **implementado no MVP** |
+| `muse serve` / MSP (sessão persistente, streaming, cancel, aprovações) | assinatura | Fase 2 (costura `MuseTurn` já prevista) |
+| API HTTP `api.meta.ai/v1` | pay-as-you-go | descartado (attestation/ToS duvidosa) |
+
+Abordagem escolhida: **MCP-first** — um servidor MCP stdio único com as tools `muse_exec`, `muse_status`, `muse_resume`, `muse_export`. OpenCode e Claude Code consomem o mesmo núcleo. A camada de decisão/orquestração são as skills publicadas; este repo é a camada de execução.
+
+## 2. Localizações
+
+### Projeto implementado
+- `/home/gusmunix/Developer/Workflow/muse-mcp/` — repo git, branch `feat/muse-mcp-mvp`, forkado de `main` em `67caa2b`.
+- Design: `docs/superpowers/specs/2026-12-06-muse-mcp-design.md`
+- Plano: `docs/superpowers/plans/2026-12-06-muse-mcp.md`
+- Evidência de aceite real: `docs/reviews/2026-12-06-acceptance.md`
+- Ledger completo (rulings, minors deferidos, revisões): `.superpowers/sdd/2026-12-06-muse-mcp/progress.md` (gitignored)
+- Relatório da onda final de correções: `.superpowers/sdd/2026-12-06-muse-mcp/final-fix-report.md`
+
+### Pacote de skills publicado
+- `/home/gusmunix/Developer/Workflow/muse-skills/` — repo git próprio, `main`, publicado em `gustavomunix/muse-skills`.
+- `skills/muse-orchestration/` — orquestração (copiada de `~/.agents/skills/muse-orchestration`, histórico original mantido lá).
+- `skills/muse-code/` — skill enxuta de delegação via `muse exec`; `--yolo` é opção explícita do usuário.
+- `skills/muse-code/references/harness-and-billing.md` — assinatura vs PAYG, configs de OpenCode/Codex/Claude, protocolos.
+- Site: https://skills.sh/gustavomunix/muse-skills — instalar com `npx skills add gustavomunix/muse-skills`.
+
+### Repos clonados em `/tmp/` (referência, não incorporados)
+| Pasta | Remoto | Versão/licença | Papel |
+|---|---|---|---|
+| `/tmp/muse-acp` | `github.com/BrokkAi/muse-acp` | 0.27.0 / Apache-2.0 | Servidor ACP (stdio, v1/v2) que traduz ACP ↔ MSP. ~918 testes, `main.rs` ~18k linhas. Peça limpa: `crates/muse-msp-client` (sync, sem deps, `examples/session.rs`). Referência de semântica de sessão/aprovação. |
+| `/tmp/hermes-muse-code-exec` | `github.com/pstarkgit/hermes-muse-code-exec` | Python / MIT | Provider do Hermes: `muse serve` (MSP) como primário, `muse exec --json` como fallback. Núcleo portátil em `__init__.py`: `resolve_command`:92, `login_healthy`:405, `run_exec_completion`:487, `_msp_turn`:728, parser JSONL:530-552. Foi a referência portada. |
+| `/tmp/CLIProxyAPI` | `github.com/router-for-me/CLIProxyAPI` | Go 1.26.10 / MIT | Gateway HTTP `/v1/responses`, `/v1/chat/completions`, `/v1/messages` para ~15 upstreams, incluindo Meta. Não roda `muse exec`. Nota em `internal/runtime/executor/meta_executor.go:29-30`: header parity não satisfaz attestation de subscription key. **Não usar neste projeto.** |
+
+### Sessão com os pensamentos originais
+- `ses_db24e32d8ffe6avxYbvdZATyWZ` — "CLIProxyAPI, muse-acp e hermes-muse-code-exec". As mensagens foram extraídas para `/tmp/opencode/session-db24.txt`; o banco é `~/.local/share/opencode/opencode.db` (tabelas `session_v2`, `session_message`, `session_part`).
+
+## 3. Estado técnico
+
+- `npm test`: **48/48 passando**.
+- Aceite com CLI real: `muse --version` 1.4.25; 9 model IDs listados; turno real `muse exec` com `muse-spark-1.2` (low, 2 passos) → texto "pong", exit 0; via MCP: `muse_status`, `muse_exec` e `muse_resume` na mesma sessão funcionaram.
+- Descoberta importante: o `session_id` real vem no **envelope** como `stream: { kind: "session", id }`, não dentro de `payload`. O parser foi corrigido e a forma real está em fixture de teste.
+- `opencode mcp add muse -- node <abs>/dist/index.js` → `opencode mcp list` mostra `✓ muse connected`. Um arquivo escrito à mão com o mesmo `mcp.servers.muse` antes mostrou "No MCP servers configured" — anomalia do service do OpenCode, não investigada.
+- `claude plugin validate .` passa com avisos cosméticos (sem author/ícone/linha de marketplace).
+
+### Regras de comportamento da tool
+- Sandbox ligada por padrão: `--disable-approval`. `--yolo` só com opt-in do chamador e devolve `warning`.
+- Turn submetido **nunca é reenviado**: falha, timeout e cancel devolvem `session_id` + hint de `muse_resume`.
+- Processo é spawnado em grupo (`detached`); timeout/cancel matam o grupo (SIGTERM → 2s → SIGKILL).
+- `muse_export` recusa caminhos dentro de qualquer work tree git; default em tmpdir.
+- Redação de segredos antes de qualquer truncamento de erro.
+
+## 4. Como usar
+
+```bash
+cd /home/gusmunix/Developer/Workflow/muse-mcp
+npm install && npm run build       # `prepare` já builda na instalação
+opencode mcp add muse -- node "$PWD/dist/index.js"
+opencode mcp list
+```
+
+Tools no OpenCode: `muse_muse_exec`, `muse_muse_status`, `muse_muse_resume`, `muse_muse_export`.
+Instale as skills de decisão com `npx skills add gustavomunix/muse-skills`.
+
+Claude Code: carregar como plugin local com `claude --plugin-dir <abs>/muse-mcp` (o manifesto declara o servidor MCP). Em instalação via marketplace, precisa de `npm install && npm run build` dentro do plugin.
+
+## 5. Pendências e backlog
+
+- **Decisão de integração**: branch `feat/muse-mcp-mvp` ainda não foi mergeado em `main`, não há remote neste repo e não houve push.
+- **Fase 2**: trocar `ExecTurn` por sessão MSP persistente via `crates/muse-msp-client` — ganha streaming, cancel em tempo real e aprovações. Fingerprint do MSP é sensível a versões 1.4.11–1.4.25.
+- **Backlog de minors** (no ledger): neto que ignora SIGTERM após `exit`; `export` realpath só do `dirname` (symlink-file bypass); UUID de stderr em falha pode ser request id; dreno de 1s pode cortar stdout; `export` sem timeout; `TMPDIR` dentro de git work tree; redaction de Bearer/JWT; validação z.uuid de `session_id`; `max_model_steps` default; `ExecTurn` seam; `.superpowers/` no gitignore.
+- Atualizar `muse-orchestration` para usar as novas tools é follow-up explícito (não feito neste repo).
+- Não verificado: quota semanal/5h em uso intenso, Windows (PowerShell/UAC), MSP/Fase 2.
+
+## 6. Rulings registrados (resumo)
+
+Todos os `Ruling:` estão no ledger; os principais: alternância claude1/claude2 por task (Sonnet 5.5); `claude-usage` é dashboard sem saída por conta, então a alternância é determinística; `--yolo` é escolha explícita do usuário; `mcp.servers.muse` é o formato correto (confirmado pela CLI); findings do revisor sobre config foram adjudicados como errados; `#1` (session_id em falha) tem prioridade sobre o ruling antigo da Task 3; `exit 0` com texto vazio agora é falha estruturada; minors ficam no backlog, não bloqueiam merge. Cada ruling no ledger traz o custo se estiver errado.
