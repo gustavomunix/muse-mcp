@@ -1,0 +1,18 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "muse": {
+        "type": "local",
+        // Replace <abs> with the absolute path of your muse-mcp checkout.
+        "command": ["node", "<abs>/dist/index.js"],
+        "environment": {
+          // Optional: absolute path of the muse binary when it is not on PATH.
+          // Delete this line if you do not set MUSE_COMMAND; an unset variable
+          // expands to "" and the server falls back to MUSE_BIN, then PATH.
+          "MUSE_COMMAND": "{env:MUSE_COMMAND}"
+        }
+      }
+    }
+  }
+}
