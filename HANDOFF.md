@@ -89,7 +89,7 @@ Claude Code: carregar como plugin local com `claude --plugin-dir <abs>/muse-mcp`
 
 ## 5. Pendências e backlog
 
-- **Decisão de integração**: branch `feat/muse-mcp-mvp` ainda não foi mergeado em `main`, não há remote neste repo e não houve push.
+- **Decisão de integração** (resolvida 2026-12-06): merge `--no-ff` local em `main` (`ce5bc30`) + publicação em `gustavomunix/muse-mcp`. Branch `feat/muse-mcp-mvp` mantido para histórico.
 - **Fase 2**: trocar `ExecTurn` por sessão MSP persistente via `crates/muse-msp-client` — ganha streaming, cancel em tempo real e aprovações. Fingerprint do MSP é sensível a versões 1.4.11–1.4.25.
 - **Backlog de minors** (no ledger): neto que ignora SIGTERM após `exit`; `export` realpath só do `dirname` (symlink-file bypass); UUID de stderr em falha pode ser request id; dreno de 1s pode cortar stdout; `export` sem timeout; `TMPDIR` dentro de git work tree; redaction de Bearer/JWT; validação z.uuid de `session_id`; `max_model_steps` default; `ExecTurn` seam; `.superpowers/` no gitignore.
 - Atualizar `muse-orchestration` para usar as novas tools é follow-up explícito (não feito neste repo).
